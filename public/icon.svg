@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64" fill="none">
+  <title>Mindstack</title>
+  <g stroke="#8B6CFA" stroke-width="4" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M8 22 32 10 56 22 32 34Z"/>
+    <path d="m8 36 24 12 24-12"/>
+  </g>
+</svg>
