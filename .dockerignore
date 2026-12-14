@@ -1,0 +1,34 @@
+# Dependencies
+node_modules
+
+# Next.js
+.next
+out
+
+# Environment
+.env
+.env.*
+!.env.example
+
+# Git
+.git
+.gitignore
+
+# Docker
+Dockerfile
+.dockerignore
+compose*.yaml
+
+# IDE
+.vscode
+.idea
+
+# Logs
+*.log
+
+# Other
+README.md
+AGENTS.md
+*.tsbuildinfo
+coverage
+.DS_Store
