@@ -3,6 +3,7 @@
 import Image from "next/image";
 import Link from "next/link";
 import { useActionState, useState } from "react";
+import { MAX_SUMMARY_CHARACTERS } from "@/lib/summary";
 
 type Article = {
   title: string;
@@ -10,9 +11,9 @@ type Article = {
   text: string;
 };
 
-type ExtractEvent =
-  | { type: "status"; message: string }
-  | { type: "result"; article: Article }
+type SummaryEvent =
+  | { type: "delta"; text: string }
+  | { type: "done" }
   | { type: "error"; message: string };
 
 export default function Home() {
@@ -21,33 +22,24 @@ export default function Home() {
   const [article, setArticle] = useState<Article | null>(null);
   const [error, setError] = useState("");
 
+  const [summary, setSummary] = useState("");
+  const [summaryError, setSummaryError] = useState("");
+  const [isGenerating, setIsGenerating] = useState(false);
+  const [isSummaryComplete, setIsSummaryComplete] = useState(false);
+
+  const articleLength = article?.text.trim().length ?? 0;
+  const isArticleTooLong = articleLength > MAX_SUMMARY_CHARACTERS;
+
   async function handleSubmit(
     _previousState: null,
     formData: FormData,
   ): Promise<null> {
     setArticle(null);
+    setSummary("");
+    setSummaryError("");
+    setIsSummaryComplete(false);
     setError("");
-    setMessage("");
-
-    let parsedUrl: URL;
-
-    try {
-      parsedUrl = new URL(String(formData.get("url") ?? "").trim());
-
-      if (
-        !["http:", "https:"].includes(parsedUrl.protocol) ||
-        parsedUrl.username ||
-        parsedUrl.password
-      ) {
-        throw new Error();
-      }
-    } catch {
-      setError("Enter a valid HTTP or HTTPS article URL.");
-      return null;
-    }
-
-    setMessage("Connecting…");
-    let reader: ReadableStreamDefaultReader<Uint8Array> | undefined;
+    setMessage("Processing article…");
 
     try {
       const response = await fetch("/api/extract", {
@@ -55,7 +47,59 @@ export default function Home() {
         headers: {
           "Content-Type": "application/json",
         },
-        body: JSON.stringify({ url: parsedUrl.href }),
+        body: JSON.stringify({
+          url: String(formData.get("url") ?? "").trim(),
+        }),
+      });
+
+      const body = await response.json();
+
+      if (!response.ok) {
+        throw new Error(body.error || "Could not process the article.");
+      }
+
+      if (!body.article) {
+        throw new Error("The server returned no article.");
+      }
+
+      setArticle(body.article);
+      setMessage("Article is ready.");
+    } catch (error) {
+      setMessage("");
+      setError(
+        error instanceof Error
+          ? error.message
+          : "Could not process the article.",
+      );
+    }
+
+    return null;
+  }
+
+  const [, formAction, isProcessing] = useActionState<null, FormData>(
+    handleSubmit,
+    null,
+  );
+
+  async function handleGenerateSummary() {
+    if (!article || isGenerating || isProcessing || isArticleTooLong) return;
+
+    setSummary("");
+    setSummaryError("");
+    setIsSummaryComplete(false);
+    setIsGenerating(true);
+
+    let reader: ReadableStreamDefaultReader<Uint8Array> | undefined;
+
+    try {
+      const response = await fetch("/api/summary", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          text: article.text,
+        }),
       });
 
       if (!response.ok) {
@@ -74,21 +118,20 @@ export default function Home() {
 
       const decoder = new TextDecoder();
       let buffer = "";
-      let receivedResult = false;
+      let receivedDone = false;
 
       function handleEvent(line: string) {
         if (!line.trim()) return;
-        const event = JSON.parse(line) as ExtractEvent;
+
+        const event = JSON.parse(line) as SummaryEvent;
 
         switch (event.type) {
-          case "status":
-            setMessage(event.message);
+          case "delta":
+            setSummary((previous) => previous + event.text);
             break;
 
-          case "result":
-            receivedResult = true;
-            setArticle(event.article);
-            setMessage("Article is ready.");
+          case "done":
+            receivedDone = true;
             break;
 
           case "error":
@@ -121,32 +164,26 @@ export default function Home() {
 
       handleEvent(buffer);
 
-      if (!receivedResult) {
+      if (!receivedDone) {
         throw new Error(
-          "The connection closed before the article was received.",
+          "The connection closed before generation was complete.",
         );
       }
+
+      setIsSummaryComplete(true);
     } catch (error) {
       await reader?.cancel().catch(() => undefined);
 
-      setArticle(null);
-      setMessage("");
-      setError(
+      setSummaryError(
         error instanceof Error
           ? error.message
-          : "Could not process this article.",
+          : "Could not generate the summary.",
       );
     } finally {
       reader?.releaseLock();
+      setIsGenerating(false);
     }
-
-    return null;
   }
-
-  const [, formAction, isProcessing] = useActionState<null, FormData>(
-    handleSubmit,
-    null,
-  );
 
   return (
     <div className="flex min-h-svh flex-col">
@@ -162,7 +199,7 @@ export default function Home() {
           </span>
         </Link>
         <span className="rounded-full border border-slate-200 px-3 py-1 text-[11px] font-medium tracking-wide text-slate-500">
-          POWERED BY LM STUDIO
+          POWERED BY OLLAMA
         </span>
       </header>
 
@@ -197,13 +234,16 @@ export default function Home() {
                 autoComplete="url"
                 required
                 value={url}
-                disabled={isProcessing}
+                disabled={isProcessing || isGenerating}
                 aria-invalid={Boolean(error)}
                 onChange={(event) => {
                   setUrl(event.target.value);
                   setMessage("");
                   setError("");
                   setArticle(null);
+                  setSummary("");
+                  setSummaryError("");
+                  setIsSummaryComplete(false);
                 }}
                 placeholder="https://example.com/article"
                 aria-describedby="url-help process-status"
@@ -211,7 +251,7 @@ export default function Home() {
               />
               <button
                 type="submit"
-                disabled={!url.trim() || isProcessing}
+                disabled={!url.trim() || isProcessing || isGenerating}
                 className="bg-primary hover:bg-primary-hover focus-visible:outline-primary flex h-12 items-center justify-center gap-3 rounded-lg px-6 text-sm font-medium text-white transition focus-visible:outline-2 focus-visible:outline-offset-4 disabled:cursor-not-allowed disabled:opacity-40"
               >
                 {isProcessing ? "Processing…" : "Process"}
@@ -259,22 +299,72 @@ export default function Home() {
               <h2 className="mt-2 text-lg font-semibold">{article.title}</h2>
 
               <p className="mt-2 text-sm text-slate-500">
-                {article.text.length.toLocaleString("en-US")} characters
-                extracted
+                {articleLength.toLocaleString("en-US")} characters extracted
               </p>
 
               <button
                 type="button"
-                disabled
-                aria-describedby="summary-help"
-                className="bg-primary mt-5 rounded-lg px-5 py-3 text-sm font-medium text-white disabled:cursor-not-allowed disabled:opacity-40"
+                onClick={handleGenerateSummary}
+                disabled={isGenerating || isProcessing || isArticleTooLong}
+                aria-describedby="summary-limit"
+                className="mt-5 rounded-lg bg-primary px-5 py-3 text-sm font-medium text-white transition hover:bg-primary-hover focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-40"
               >
-                Get summary
+                {isGenerating
+                  ? "Generating…"
+                  : summary
+                    ? "Generate again"
+                    : "Get summary"}
               </button>
 
-              <p id="summary-help" className="mt-2 text-xs text-slate-500">
-                Summary generation is not connected yet.
+              <p
+                id="summary-limit"
+                className={`mt-3 text-sm ${isArticleTooLong ? "text-amber-700" : "text-slate-500"}`}
+              >
+                {isArticleTooLong
+                  ? `This article exceeds the ${MAX_SUMMARY_CHARACTERS.toLocaleString("en-US")}-character limit by ${(articleLength - MAX_SUMMARY_CHARACTERS).toLocaleString("en-US")} characters. Choose a shorter article to generate a summary. The text has not been shortened.`
+                  : `Summary generation supports articles up to ${MAX_SUMMARY_CHARACTERS.toLocaleString("en-US")} characters.`}
               </p>
+
+              {(isGenerating || summary || summaryError) && (
+                <section
+                  aria-labelledby="summary-heading"
+                  aria-busy={isGenerating}
+                  className="mt-6 border-t border-slate-200 pt-5"
+                >
+                  <div className="flex items-center justify-between gap-4">
+                    <h3 id="summary-heading" className="text-sm font-semibold">
+                      Summary
+                    </h3>
+
+                    <p role="status" className="text-xs text-slate-500">
+                      {isGenerating
+                        ? "Generating…"
+                        : summaryError
+                          ? "Generation failed"
+                          : isSummaryComplete
+                            ? "Complete"
+                            : ""}
+                    </p>
+                  </div>
+
+                  {summary ? (
+                    <div className="mt-4 whitespace-pre-wrap break-words text-sm leading-7 text-slate-700">
+                      {summary}
+                    </div>
+                  ) : isGenerating ? (
+                    <p className="mt-4 text-sm text-slate-500">
+                      Waiting for the model…
+                    </p>
+                  ) : null}
+
+                  {summaryError && (
+                    <p role="alert" className="mt-4 text-sm text-red-600">
+                      {summaryError}
+                      {summary && " The text above is incomplete."}
+                    </p>
+                  )}
+                </section>
+              )}
             </div>
           )}
         </section>

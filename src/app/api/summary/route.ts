@@ -1,4 +1,5 @@
 import OpenAI from "openai";
+import { MAX_SUMMARY_CHARACTERS } from "@/lib/summary";
 
 export async function POST(request: Request) {
   const baseURL = process.env.LLM_BASE_URL;
@@ -25,9 +26,11 @@ export async function POST(request: Request) {
 
     text = body.text.trim();
 
-    if (text.length > 20_000) {
+    if (text.length > MAX_SUMMARY_CHARACTERS) {
       return Response.json(
-        { error: "The article is too long. Maximum: 20,000 characters." },
+        {
+          error: `The article is too long. Maximum: ${MAX_SUMMARY_CHARACTERS.toLocaleString("en-US")} characters. Choose a shorter article.`,
+        },
         { status: 400 },
       );
     }
@@ -51,7 +54,7 @@ export async function POST(request: Request) {
       {
         model,
         stream: true,
-        max_tokens: 800,
+        max_tokens: 1000,
         messages: [
           {
             role: "system",

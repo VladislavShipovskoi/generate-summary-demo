@@ -1,0 +1,1 @@
+export const MAX_SUMMARY_CHARACTERS = 20_000;

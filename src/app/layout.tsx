@@ -13,10 +13,10 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "LM Studio Summary Demo",
+  title: "Local Summary Demo",
   description:
-    "Summarize articles from a URL with a local model in LM Studio and watch summaries stream as they are generated.",
-  applicationName: "LM Studio Summary Demo",
+    "Summarize articles from a URL with a local model in Ollama and watch summaries stream as they are generated.",
+  applicationName: "Local Summary Demo",
   icons: {
     icon: { url: "/icon.svg", type: "image/svg+xml" },
   },
